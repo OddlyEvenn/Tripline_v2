@@ -1,5 +1,7 @@
 import axios from 'axios'
 
+export const TOKEN_STORAGE_KEY = 'tripline_token'
+
 const api = axios.create({
     baseURL: import.meta.env.VITE_API_URL || '/api',
     withCredentials: true, // Send JWT cookies automatically
@@ -8,11 +10,21 @@ const api = axios.create({
     },
 })
 
+// Request interceptor: attach Bearer token fallback when cross-origin cookies are blocked
+api.interceptors.request.use((config) => {
+    const token = localStorage.getItem(TOKEN_STORAGE_KEY)
+    if (token && !config.headers.Authorization) {
+        config.headers.Authorization = `Bearer ${token}`
+    }
+    return config
+})
+
 // Response interceptor: redirect to login on 401
 api.interceptors.response.use(
     (response) => response,
     (error) => {
         if (error.response?.status === 401) {
+            localStorage.removeItem(TOKEN_STORAGE_KEY)
             // Do not redirect if the original request was to /auth/me
             // This is necessary because AuthContext checks /auth/me on every page load
             const url = error.config?.url || '';

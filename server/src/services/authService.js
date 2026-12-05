@@ -107,14 +107,15 @@ async function verifyEmail(email, otp, res) {
 
     await conn.commit();
 
-    // Issue Token Cookies
-    generateToken(res, user.EMAIL, user.ROLE);
+    // Issue Token Cookies & return token for cross-origin Bearer fallback
+    const token = generateToken(res, user.EMAIL, user.ROLE);
 
     return {
       id: user.ID,
       name: user.NAME,
       email: user.EMAIL,
       role: user.ROLE,
+      token,
       message: 'Email verified successfully'
     };
   } catch (err) {
@@ -172,14 +173,15 @@ async function login(email, password, res) {
       throw err;
     }
 
-    // Issue Token Cookies
-    generateToken(res, user.EMAIL, user.ROLE);
+    // Issue Token Cookies & return token for cross-origin Bearer fallback
+    const token = generateToken(res, user.EMAIL, user.ROLE);
 
     return {
       id: user.ID,
       name: user.NAME,
       email: user.EMAIL,
       role: user.ROLE,
+      token,
       message: 'Login successful'
     };
   } catch (err) {

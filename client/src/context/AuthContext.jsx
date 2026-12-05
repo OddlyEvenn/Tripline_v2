@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react'
-import { authApi } from '../api/axios'
+import { authApi, TOKEN_STORAGE_KEY } from '../api/axios'
 
 const AuthContext = createContext(null)
 
@@ -17,6 +17,9 @@ export function AuthProvider({ children }) {
 
     const login = async (credentials) => {
         const res = await authApi.login(credentials)
+        if (res.data?.token) {
+            localStorage.setItem(TOKEN_STORAGE_KEY, res.data.token)
+        }
         setUser(res.data)
         return res.data
     }
@@ -29,13 +32,20 @@ export function AuthProvider({ children }) {
 
     const verifyEmail = async (data) => {
         const res = await authApi.verifyEmail(data)
+        if (res.data?.token) {
+            localStorage.setItem(TOKEN_STORAGE_KEY, res.data.token)
+        }
         setUser(res.data)
         return res.data
     }
 
     const logout = async () => {
-        await authApi.logout()
-        setUser(null)
+        try {
+            await authApi.logout()
+        } finally {
+            localStorage.removeItem(TOKEN_STORAGE_KEY)
+            setUser(null)
+        }
     }
 
     const updateProfile = async (data) => {
