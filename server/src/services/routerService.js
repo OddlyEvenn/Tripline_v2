@@ -157,31 +157,43 @@ async function findRoutes(req) {
       const validRoutes = [];
 
       // Run Dijkstra for each origin station
+      // Pre-load all active trips in the 3-day window in ONE query (eliminates N+1 DB roundtrips in Dijkstra)
+      const windowTripsRes = await conn.execute(
+        `SELECT t.id, t.price, t.distance, t.transport_mode, t.available_seats, t.departure_time, t.arrivalTime,
+                o.id AS origin_id, o.name AS origin_name, o.city AS origin_city,
+                d.id AS dest_id, d.name AS dest_name, d.city AS dest_city,
+                v.name AS vehicle_name, c.name AS carrier_name, c.logo_url AS carrier_logo_url
+         FROM trips t
+         JOIN stations o ON t.origin_station_id = o.id
+         JOIN stations d ON t.destination_station_id = d.id
+         JOIN vehicles v ON t.vehicle_id = v.id
+         JOIN carriers c ON v.carrier_id = c.id
+         WHERE t.departure_time >= :searchStartTime
+           AND t.departure_time <= :searchEndTime
+           AND t.is_active = 1
+           AND t.available_seats > 0
+         ORDER BY t.departure_time ASC`,
+        { searchStartTime, searchEndTime }
+      );
+
+      const tripsByOriginId = new Map();
+      const tripsByOriginCity = new Map();
+      for (const row of windowTripsRes.rows) {
+        if (!tripsByOriginId.has(row.ORIGIN_ID)) tripsByOriginId.set(row.ORIGIN_ID, []);
+        tripsByOriginId.get(row.ORIGIN_ID).push(row);
+
+        const cKey = row.ORIGIN_CITY.toLowerCase();
+        if (!tripsByOriginCity.has(cKey)) tripsByOriginCity.set(cKey, []);
+        tripsByOriginCity.get(cKey).push(row);
+      }
+
       for (const startNodeId of originStationIds) {
         // Priority queue (will sort array on each insert)
         const queue = [];
 
         // Initial paths from origin station
-        const initialTripsRes = await conn.execute(
-          `SELECT t.id, t.price, t.distance, t.transport_mode, t.available_seats, t.departure_time, t.arrivalTime,
-                  o.id AS origin_id, o.name AS origin_name, o.city AS origin_city,
-                  d.id AS dest_id, d.name AS dest_name, d.city AS dest_city,
-                  v.name AS vehicle_name, c.name AS carrier_name, c.logo_url AS carrier_logo_url
-           FROM trips t
-           JOIN stations o ON t.origin_station_id = o.id
-           JOIN stations d ON t.destination_station_id = d.id
-           JOIN vehicles v ON t.vehicle_id = v.id
-           JOIN carriers c ON v.carrier_id = c.id
-           WHERE t.origin_station_id = :startNodeId
-             AND t.departure_time >= :searchStartTime
-             AND t.departure_time <= :searchEndTime
-             AND t.is_active = 1
-             AND t.available_seats > 0
-           ORDER BY t.departure_time ASC`,
-          { startNodeId, searchStartTime, searchEndTime }
-        );
-
-        for (const t of initialTripsRes.rows) {
+        const initialRows = tripsByOriginId.get(startNodeId) || [];
+        for (const t of initialRows) {
           const leg = mapTripToLeg(t);
           const path = [leg];
           queue.push({
@@ -215,6 +227,10 @@ async function findRoutes(req) {
             continue; // Route complete
           }
 
+          if (currentPath.legs.length >= maxHops + 1) {
+            continue;
+          }
+
           // Pruning comparison
           const cityKey = currentPath.lastDestCity.toLowerCase();
           const prevBest = bestWeightToCity.get(cityKey);
@@ -223,31 +239,15 @@ async function findRoutes(req) {
           }
           bestWeightToCity.set(cityKey, currentPath.weight);
 
-          // Branch next paths from origin city
-          const minNextDeparture = new Date(new Date(lastLeg.arrivalTime).getTime() + minLayoverMinutes * 60000);
+          // Branch next paths from in-memory adjacency map
+          const minNextDepartureMs = new Date(lastLeg.arrivalTime).getTime() + minLayoverMinutes * 60000;
+          const cityTrips = tripsByOriginCity.get(lastLeg.destinationCity.toLowerCase()) || [];
 
-          const nextTripsRes = await conn.execute(
-            `SELECT t.id, t.price, t.distance, t.transport_mode, t.available_seats, t.departure_time, t.arrivalTime,
-                    o.id AS origin_id, o.name AS origin_name, o.city AS origin_city,
-                    d.id AS dest_id, d.name AS dest_name, d.city AS dest_city,
-                    v.name AS vehicle_name, c.name AS carrier_name, c.logo_url AS carrier_logo_url
-             FROM trips t
-             JOIN stations o ON t.origin_station_id = o.id
-             JOIN stations d ON t.destination_station_id = d.id
-             JOIN vehicles v ON t.vehicle_id = v.id
-             JOIN carriers c ON v.carrier_id = c.id
-             WHERE LOWER(o.city) = LOWER(:city)
-               AND t.departure_time >= :minNextDeparture
-               AND t.departure_time <= :searchEndTime
-               AND t.is_active = 1
-               AND t.available_seats > 0
-             ORDER BY t.departure_time ASC`,
-            { city: lastLeg.destinationCity, minNextDeparture, searchEndTime }
-          );
+          for (const nextTrip of cityTrips) {
+            if (new Date(nextTrip.DEPARTURE_TIME).getTime() < minNextDepartureMs) continue;
 
-          for (const nextTrip of nextTripsRes.rows) {
             // Avoid cycles: Check if destination city has already been visited
-            const cycle = currentPath.legs.some(leg => 
+            const cycle = currentPath.legs.some(leg =>
               leg.destinationCity.toLowerCase() === nextTrip.DEST_CITY.toLowerCase()
             );
             if (cycle) continue;
