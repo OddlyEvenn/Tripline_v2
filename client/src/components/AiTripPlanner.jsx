@@ -121,29 +121,31 @@ export default function AiTripPlanner() {
                     e.preventDefault()
                     handlePlan()
                 }}
-                className="relative mb-3"
+                className="mb-3"
             >
-                <textarea
-                    rows={2}
-                    value={prompt}
-                    onChange={(e) => setPrompt(e.target.value)}
-                    onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey) {
-                            e.preventDefault()
-                            handlePlan()
-                        }
-                    }}
-                    placeholder='e.g. "Cheapest flight from Mumbai to Delhi tomorrow, window seat for 2 people"'
-                    className="w-full rounded-2xl bg-gray-50 dark:bg-dark-900/70 border border-gray-200 dark:border-white/10 px-4 py-3 pr-14 text-sm text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 resize-none transition-all"
-                />
-                <button
-                    type="submit"
-                    disabled={loading}
-                    aria-label="Plan trip with AI"
-                    className="absolute right-2.5 bottom-2.5 w-10 h-10 rounded-xl bg-gradient-to-r from-primary-600 to-indigo-600 hover:from-primary-500 hover:to-indigo-500 text-white flex items-center justify-center shadow-lg shadow-primary-500/30 disabled:opacity-60 transition-all cursor-pointer"
-                >
-                    {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                </button>
+                <div className="flex items-center gap-2.5 rounded-2xl bg-gray-50 dark:bg-dark-900/70 border border-gray-200 dark:border-white/10 px-4 py-2.5 focus-within:border-primary-500 focus-within:ring-2 focus-within:ring-primary-500/20 transition-all">
+                    <textarea
+                        rows={2}
+                        value={prompt}
+                        onChange={(e) => setPrompt(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                                e.preventDefault()
+                                handlePlan()
+                            }
+                        }}
+                        placeholder='e.g. "Cheapest flight from Mumbai to Delhi tomorrow, window seat for 2 people"'
+                        className="flex-1 bg-transparent text-sm text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none resize-none leading-relaxed"
+                    />
+                    <button
+                        type="submit"
+                        disabled={loading}
+                        aria-label="Plan trip with AI"
+                        className="shrink-0 w-10 h-10 rounded-xl bg-gradient-to-r from-primary-600 to-indigo-600 hover:from-primary-500 hover:to-indigo-500 text-white flex items-center justify-center shadow-lg shadow-primary-500/30 disabled:opacity-70 transition-all cursor-pointer"
+                    >
+                        {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                    </button>
+                </div>
             </form>
 
             {/* Quick-Try Chips */}
@@ -154,12 +156,22 @@ export default function AiTripPlanner() {
                         type="button"
                         disabled={loading}
                         onClick={() => handlePlan(qp)}
-                        className="text-[11px] px-2.5 py-1 rounded-full bg-gray-100 dark:bg-white/5 hover:bg-primary-500/10 hover:text-primary-500 dark:hover:text-primary-400 text-gray-600 dark:text-gray-400 border border-gray-200/70 dark:border-white/10 transition-colors cursor-pointer text-left"
+                        className="text-[11px] px-2.5 py-1 rounded-full bg-gray-100 dark:bg-white/5 hover:bg-primary-500/10 hover:text-primary-500 dark:hover:text-primary-400 text-gray-600 dark:text-gray-400 border border-gray-200/70 dark:border-white/10 transition-colors cursor-pointer text-left disabled:opacity-50"
                     >
                         ✨ {qp}
                     </button>
                 ))}
             </div>
+
+            {/* Smooth Inline Loading Status */}
+            {loading && (
+                <div className="flex items-center gap-3 p-3.5 rounded-2xl bg-primary-500/10 border border-primary-500/20 text-xs text-primary-500 dark:text-primary-300 mb-3 animate-pulse">
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                    <span className="font-medium">
+                        Finding fastest routes &amp; matching your seat preferences...
+                    </span>
+                </div>
+            )}
 
             {/* Error State */}
             {error && (

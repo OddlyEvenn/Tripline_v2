@@ -1,5 +1,6 @@
 'use strict';
 
+const { getConnection } = require('../config/db');
 const seatManagementService = require('./seatManagementService');
 
 const FLIGHT_WINDOW_COLS = new Set(['A', 'F']);
@@ -9,6 +10,28 @@ const FLIGHT_MIDDLE_COLS = new Set(['B', 'E']);
 const TRAIN_WINDOW_BERTHS = new Set(['LB', 'SL']);
 const TRAIN_AISLE_BERTHS = new Set(['UB', 'SU']);
 const TRAIN_MIDDLE_BERTHS = new Set(['MB']);
+
+/**
+ * Fast in-memory seat candidates for un-initialized FLIGHT trips
+ * (avoids inserting 180 DB rows during an anonymous landing-page AI preview).
+ */
+function buildVirtualFlightSeats(basePrice = 4000) {
+  const cols = ['A', 'B', 'C', 'D', 'E', 'F'];
+  const seats = [];
+  for (let r = 4; r <= 12; r++) {
+    for (const col of cols) {
+      seats.push({
+        seatNo: `${r}${col}`,
+        rowNo: r,
+        columnNo: col,
+        seatClass: 'Economy',
+        status: 'AVAILABLE',
+        price: Number(basePrice)
+      });
+    }
+  }
+  return seats;
+}
 
 function matchesPreference(seat, mode, preference) {
   if (!preference || preference === 'ANY') return true;
@@ -60,21 +83,60 @@ function scoreSeat(seat, mode, preference) {
 /**
  * Pick best available seats for a single trip leg.
  */
-async function pickSeatsForLeg(tripId, passengers = 1, preference = 'ANY') {
-  const seatMap = await seatManagementService.getSeatMap(tripId);
-  const mode = seatMap.transportMode;
+async function pickSeatsForLeg(tripId, passengers = 1, preference = 'ANY', legMeta = {}) {
+  const modeHint = legMeta.transportMode || 'FLIGHT';
+  let mode = modeHint;
   let availableSeats = [];
 
-  if (mode === 'TRAIN' && Array.isArray(seatMap.coaches) && seatMap.coaches.length > 0) {
-    const preferredCoach = seatMap.coaches.find(c => Number(c.availableSeats) >= passengers) || seatMap.coaches[0];
-    if (preferredCoach) {
-      const coachData = await seatManagementService.getCoachSeats(tripId, preferredCoach.coachNo);
-      availableSeats = (coachData.seats || [])
-        .filter(s => s.status === 'AVAILABLE')
-        .map(s => ({ ...s, coachNo: preferredCoach.coachNo }));
+  if (modeHint === 'FLIGHT') {
+    const conn = await getConnection();
+    try {
+      const existingRes = await conn.execute(
+        `SELECT seat_no, row_no, column_no, seat_class, status, price
+         FROM flight_seats
+         WHERE trip_id = :tripId AND status = 'AVAILABLE'
+         ORDER BY row_no ASC, column_no ASC
+         FETCH FIRST 36 ROWS ONLY`,
+        [tripId]
+      );
+
+      if (existingRes.rows.length > 0) {
+        availableSeats = existingRes.rows.map(s => ({
+          seatNo: s.SEAT_NO,
+          rowNo: Number(s.ROW_NO),
+          columnNo: s.COLUMN_NO,
+          seatClass: s.SEAT_CLASS,
+          status: s.STATUS,
+          price: Number(s.PRICE)
+        }));
+      } else {
+        const countRes = await conn.execute(
+          'SELECT COUNT(*) AS cnt FROM flight_seats WHERE trip_id = :tripId',
+          [tripId]
+        );
+        if (Number(countRes.rows[0]?.CNT || 0) === 0) {
+          // Trip hasn't had seats generated yet — all standard seats are available
+          availableSeats = buildVirtualFlightSeats(legMeta.price || 4000);
+        }
+      }
+    } finally {
+      await conn.close();
     }
   } else {
-    availableSeats = (seatMap.seats || []).filter(s => s.status === 'AVAILABLE');
+    const seatMap = await seatManagementService.getSeatMap(tripId);
+    mode = seatMap.transportMode;
+
+    if (mode === 'TRAIN' && Array.isArray(seatMap.coaches) && seatMap.coaches.length > 0) {
+      const preferredCoach = seatMap.coaches.find(c => Number(c.availableSeats) >= passengers) || seatMap.coaches[0];
+      if (preferredCoach) {
+        const coachData = await seatManagementService.getCoachSeats(tripId, preferredCoach.coachNo);
+        availableSeats = (coachData.seats || [])
+          .filter(s => s.status === 'AVAILABLE')
+          .map(s => ({ ...s, coachNo: preferredCoach.coachNo }));
+      }
+    } else {
+      availableSeats = (seatMap.seats || []).filter(s => s.status === 'AVAILABLE');
+    }
   }
 
   if (availableSeats.length === 0) return [];
@@ -140,7 +202,7 @@ async function recommendSeatsForRoute(route, passengers = 1, seatPreference = 'A
       continue;
     }
     try {
-      const picked = await pickSeatsForLeg(tripId, passengers, seatPreference);
+      const picked = await pickSeatsForLeg(tripId, passengers, seatPreference, legs[i]);
       if (legCache) legCache.set(tripId, picked);
       recommendedSeats[i] = picked;
     } catch (err) {
