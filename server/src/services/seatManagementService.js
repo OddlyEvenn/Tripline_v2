@@ -55,7 +55,8 @@ async function generateSeatsForTrip(tripId, transportMode) {
         }
       }
 
-      // Generate seats
+      // Generate seats in bulk using executeMany for fast NeonDB performance
+      const flightSeatBatch = [];
       for (let r = 1; r <= rows; r++) {
         // Determine class
         let seatClass = 'Economy';
@@ -70,12 +71,15 @@ async function generateSeatsForTrip(tripId, transportMode) {
 
         for (const col of columns) {
           const seatNo = `${r}${col}`;
-          await conn.execute(
-            `INSERT INTO flight_seats (trip_id, seat_no, row_no, column_no, seat_class, status, price)
-             VALUES (:tripId, :seatNo, :r, :col, :seatClass, 'AVAILABLE', :price)`,
-            { tripId, seatNo, r, col, seatClass, price }
-          );
+          flightSeatBatch.push([tripId, seatNo, r, col, seatClass, price]);
         }
+      }
+      if (flightSeatBatch.length > 0) {
+        await conn.executeMany(
+          `INSERT INTO flight_seats (trip_id, seat_no, row_no, column_no, seat_class, status, price)
+           VALUES (:1, :2, :3, :4, :5, 'AVAILABLE', :6)`,
+          flightSeatBatch
+        );
       }
     } 
     else if (transportMode === 'BUS') {

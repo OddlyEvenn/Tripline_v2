@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Zap, ArrowRight, Star } from 'lucide-react'
+import { Zap, ArrowRight, Star, Sparkles, Search } from 'lucide-react'
 import HeroSearchCard from '../components/HeroSearchCard'
+import AiTripPlanner from '../components/AiTripPlanner'
 import OffersCarousel from '../components/OffersCarousel'
 import PopularRoutes from '../components/PopularRoutes'
 import WhyTripline from '../components/WhyTripline'
@@ -23,6 +25,7 @@ const TRUST_BADGES = [
 
 export default function LandingPage() {
     const navigate = useNavigate()
+    const [searchTab, setSearchTab] = useState('ai')
 
     return (
         <div className="pt-16 overflow-x-hidden">
@@ -91,8 +94,36 @@ export default function LandingPage() {
                             <div className="absolute inset-0 bg-gradient-to-tr from-primary-500/20 to-sky-400/20 rounded-[2.5rem] rotate-3 scale-105 blur-lg opacity-60" />
                             <div className="absolute inset-0 bg-gradient-to-bl from-purple-500/20 to-indigo-400/20 rounded-[2.5rem] -rotate-3 scale-105 blur-lg opacity-60" />
                             
-                            <div className="relative z-20 transition-transform duration-500 hover:-translate-y-2">
-                                <HeroSearchCard />
+                            <div className="relative z-20 transition-transform duration-500 hover:-translate-y-1">
+                                {/* Mode Switcher: AI Trip Planner vs Classic Search */}
+                                <div className="inline-flex p-1 rounded-2xl bg-white/70 dark:bg-dark-800/80 backdrop-blur-md border border-gray-200 dark:border-white/10 mb-3 shadow-sm">
+                                    <button
+                                        type="button"
+                                        onClick={() => setSearchTab('ai')}
+                                        className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                                            searchTab === 'ai'
+                                                ? 'bg-gradient-to-r from-primary-600 to-indigo-600 text-white shadow-md'
+                                                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                                        }`}
+                                    >
+                                        <Sparkles className="w-3.5 h-3.5" />
+                                        AI Trip Planner
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setSearchTab('classic')}
+                                        className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                                            searchTab === 'classic'
+                                                ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 shadow-md'
+                                                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                                        }`}
+                                    >
+                                        <Search className="w-3.5 h-3.5" />
+                                        Classic Search
+                                    </button>
+                                </div>
+
+                                {searchTab === 'ai' ? <AiTripPlanner /> : <HeroSearchCard />}
                             </div>
                         </div>
                         

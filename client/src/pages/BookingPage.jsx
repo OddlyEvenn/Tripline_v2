@@ -1,6 +1,7 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { bookingApi, paymentApi, seatApi } from '../api/axios'
+import { PENDING_BOOKING_KEY } from '../components/AiTripPlanner'
 import { useAuth } from '../context/AuthContext'
 import JourneyTimeline from '../components/JourneyTimeline'
 import SeatMapFlight from '../components/SeatMapFlight'
@@ -22,10 +23,43 @@ export default function BookingPage() {
     const { state } = useLocation()
     const navigate = useNavigate()
     const { user, token } = useAuth()
-    const route = state?.route
+
+    const [resolvedBooking] = useState(() => {
+        if (state?.route) {
+            sessionStorage.removeItem(PENDING_BOOKING_KEY)
+            return {
+                route: state.route,
+                recommendedSeats: state.recommendedSeats || null,
+                passengerCount: state.passengerCount || 1
+            }
+        }
+        try {
+            const raw = sessionStorage.getItem(PENDING_BOOKING_KEY)
+            if (raw) {
+                sessionStorage.removeItem(PENDING_BOOKING_KEY)
+                const parsed = JSON.parse(raw)
+                return {
+                    route: parsed.route || null,
+                    recommendedSeats: parsed.recommendedSeats || null,
+                    passengerCount: parsed.passengerCount || 1
+                }
+            }
+        } catch { /* ignore */ }
+        return { route: null, recommendedSeats: null, passengerCount: 1 }
+    })
+
+    const route = resolvedBooking.route
+    const recommendedSeats = resolvedBooking.recommendedSeats
+    const autoAppliedLegsRef = useRef(new Set())
 
     const [step, setStep] = useState(0)
-    const [passengers, setPassengers] = useState([{ ...emptyPassenger(), name: user?.name || '' }])
+    const [passengers, setPassengers] = useState(() => {
+        const count = Math.max(1, resolvedBooking.passengerCount || 1)
+        return Array.from({ length: count }, (_, idx) => ({
+            ...emptyPassenger(),
+            name: idx === 0 ? (user?.name || '') : ''
+        }))
+    })
     const [loading, setLoading] = useState(false)
 
     // Seat selection state (per leg)
@@ -91,6 +125,41 @@ export default function BookingPage() {
         try {
             const res = await seatApi.getSeatMap(tripId)
             setSeatMaps(prev => ({ ...prev, [tripId]: res.data }))
+
+            // Auto-apply AI-recommended seats for this leg if present and not yet applied
+            const legIdx = legs.findIndex(l => l.tripId === tripId)
+            const legRecs = legIdx !== -1 ? recommendedSeats?.[legIdx] : null
+            if (
+                legIdx !== -1 &&
+                Array.isArray(legRecs) &&
+                legRecs.length > 0 &&
+                !autoAppliedLegsRef.current.has(legIdx)
+            ) {
+                autoAppliedLegsRef.current.add(legIdx)
+                const mode = legs[legIdx]?.transportMode || res.data?.transportMode
+                const applied = {}
+                for (let pi = 0; pi < Math.min(passengers.length, legRecs.length); pi++) {
+                    const recSeat = legRecs[pi]
+                    const lockKey = (mode === 'TRAIN' && recSeat.coachNo)
+                        ? `${recSeat.coachNo}:${recSeat.seatNo}`
+                        : recSeat.seatNo
+                    try {
+                        const lockRes = await seatApi.lockSeat(tripId, lockKey)
+                        if (lockRes.data?.locked) {
+                            setLockedSeats(prev => ({ ...prev, [lockKey]: true }))
+                            applied[pi] = { ...recSeat, _lockKey: lockKey }
+                        }
+                    } catch { /* fallback to manual selection if seat just got taken */ }
+                }
+                if (Object.keys(applied).length > 0) {
+                    setSeatAssignments(prev => ({
+                        ...prev,
+                        [legIdx]: { ...(prev[legIdx] || {}), ...applied }
+                    }))
+                    if (!lockTimerStarted) setLockTimerStarted(true)
+                    toast.success(`✨ AI pre-selected ${Object.keys(applied).length} recommended seat(s)!`)
+                }
+            }
         } catch (err) {
             toast.error('Failed to load seat map: ' + (err.response?.data?.message || err.message))
             setSeatMaps(prev => ({ ...prev, [tripId]: { _loaded: true } }))
