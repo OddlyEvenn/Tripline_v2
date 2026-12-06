@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { PENDING_BOOKING_KEY } from '../components/AiTripPlanner'
 import { authApi } from '../api/axios'
 import toast from 'react-hot-toast'
 import { Eye, EyeOff, Plane, ArrowRight, Lock, Mail } from 'lucide-react'
@@ -79,6 +80,7 @@ function FloatInput({ id, label, type = 'text', value, onChange, required, right
 export default function LoginPage() {
     const { login } = useAuth()
     const navigate = useNavigate()
+    const location = useLocation()
     const [form, setForm] = useState({ email: '', password: '' })
     const [showPwd, setShowPwd] = useState(false)
     const [rememberMe, setRememberMe] = useState(false)
@@ -91,6 +93,25 @@ export default function LoginPage() {
         try {
             await login(form)
             toast.success('Welcome back! 🎉')
+
+            const redirectTo = location.state?.redirectTo
+            const bookingState = location.state?.bookingState
+            if (redirectTo) {
+                navigate(redirectTo, { state: bookingState, replace: true })
+                return
+            }
+
+            const pendingRaw = sessionStorage.getItem(PENDING_BOOKING_KEY)
+            if (pendingRaw) {
+                try {
+                    const parsed = JSON.parse(pendingRaw)
+                    if (parsed?.route) {
+                        navigate('/booking', { state: parsed, replace: true })
+                        return
+                    }
+                } catch { /* ignore malformed */ }
+            }
+
             navigate('/dashboard')
         } catch (err) {
             toast.error(err.response?.data?.message || 'Invalid email or password')

@@ -66,6 +66,11 @@ export const searchApi = {
     findRoutes: (data) => api.post('/search/routes', data),
 }
 
+// AI Trip Planner (public)
+export const aiApi = {
+    planTrip: (prompt) => api.post('/ai/plan-trip', { prompt }),
+}
+
 // Booking
 export const bookingApi = {
     create: (data) => api.post('/bookings', data),
