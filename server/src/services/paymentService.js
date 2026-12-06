@@ -161,9 +161,18 @@ async function handleWebhook(rawBody, sigHeader) {
  */
 async function processBookingConfirmationAndEmails(bookingId, paymentIntentId) {
   // 1. Confirm Booking (Updates seats & generates QR code)
-  await bookingService.confirmBooking(bookingId, paymentIntentId);
+  const confirmResult = await bookingService.confirmBooking(bookingId, paymentIntentId);
+  if (confirmResult && confirmResult.alreadyPaid) {
+    return;
+  }
 
-  // 2. Fetch booking details to compile PDF and send email
+  // 2. Dispatch PDF generation & emails in the background so HTTP response is never blocked by SMTP
+  dispatchConfirmationEmails(bookingId, paymentIntentId).catch(err => {
+    console.error(`Background email dispatch error for booking ${bookingId}:`, err.message);
+  });
+}
+
+async function dispatchConfirmationEmails(bookingId, paymentIntentId) {
   const conn = await getConnection();
   try {
     const bookingRes = await conn.execute(

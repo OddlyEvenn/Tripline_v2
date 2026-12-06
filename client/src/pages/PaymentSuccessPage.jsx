@@ -12,36 +12,45 @@ export default function PaymentSuccessPage() {
     const [error, setError] = useState(false)
 
     useEffect(() => {
-        const confirmAndFetch = async () => {
-            const sessionId = params.get('session_id')
-            if (sessionId) {
-                try {
-                    // Force-confirm the session on the backend immediately
-                    await paymentApi.confirmSession(sessionId)
-                } catch (err) {
-                    console.warn('Manual session confirmation failed, falling back to polling:', err.message)
-                }
-            }
+        let cancelled = false
+        let attempts = 0
+        const MAX_ATTEMPTS = 15
 
-            const fetchBooking = async () => {
-                try {
-                    const res = await bookingApi.getUserBookings()
-                    const latest = res.data?.[0]
-                    if (latest && latest.status === 'PAID') {
-                        setBooking(latest)
-                        setLoading(false)
-                    } else {
-                        // Retry in 2 seconds if not yet PAID
-                        setTimeout(fetchBooking, 2000)
-                    }
-                } catch {
+        const sessionId = params.get('session_id')
+        if (sessionId) {
+            // Trigger backend confirmation without blocking booking polling
+            paymentApi.confirmSession(sessionId).catch((err) => {
+                console.warn('Manual session confirmation failed, falling back to polling:', err.message)
+            })
+        }
+
+        const fetchBooking = async () => {
+            if (cancelled) return
+            attempts += 1
+            try {
+                const res = await bookingApi.getUserBookings()
+                const latest = res.data?.[0]
+                if (latest && latest.status === 'PAID') {
+                    setBooking(latest)
+                    setLoading(false)
+                } else if (attempts >= MAX_ATTEMPTS) {
+                    setLoading(false)
+                    setError(true)
+                } else {
+                    setTimeout(fetchBooking, 2000)
+                }
+            } catch {
+                if (!cancelled) {
                     setLoading(false)
                     setError(true)
                 }
             }
-            fetchBooking()
         }
-        confirmAndFetch()
+        fetchBooking()
+
+        return () => {
+            cancelled = true
+        }
     }, [params])
 
     const handleDownload = async (ticketId) => {

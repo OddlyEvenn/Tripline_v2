@@ -5,13 +5,16 @@ const SMTP_PASS = process.env.SMTP_PASS || 'onwx aesq jewd vkez';
 const SENDER_NAME = 'TripLine';
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
 
-// Create nodemailer transporter
+// Create nodemailer transporter with strict timeouts so blocked SMTP never hangs requests
 const transporter = nodemailer.createTransport({
   service: 'gmail',
   auth: {
     user: SMTP_USER,
     pass: SMTP_PASS
-  }
+  },
+  connectionTimeout: 5000,
+  greetingTimeout: 5000,
+  socketTimeout: 10000
 });
 
 /**
