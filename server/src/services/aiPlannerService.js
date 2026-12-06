@@ -7,6 +7,19 @@ const autoSeatService = require('./autoSeatService');
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const GROQ_MODEL = 'openai/gpt-oss-20b';
 
+let cachedCities = null;
+let citiesCachedAt = 0;
+const CITIES_CACHE_TTL_MS = 10 * 60 * 1000;
+
+async function getCachedActiveCities() {
+  if (cachedCities && Date.now() - citiesCachedAt < CITIES_CACHE_TTL_MS) {
+    return cachedCities;
+  }
+  cachedCities = await stationService.getActiveCities();
+  citiesCachedAt = Date.now();
+  return cachedCities;
+}
+
 // Common city aliases & IATA codes mapped to canonical DB city names
 const CITY_ALIASES = {
   delhi: 'New Delhi',
@@ -192,13 +205,14 @@ Return ONLY valid JSON.`;
       },
       body: JSON.stringify({
         model: GROQ_MODEL,
+        reasoning_effort: 'low',
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: prompt }
         ],
         response_format: { type: 'json_object' },
         temperature: 0.1,
-        max_tokens: 250
+        max_tokens: 220
       }),
       signal: controller.signal
     });
@@ -249,7 +263,7 @@ Return ONLY valid JSON.`;
  * 3. Auto-select best seats for top routes
  */
 async function planTrip(prompt) {
-  const activeCities = await stationService.getActiveCities();
+  const activeCities = await getCachedActiveCities();
   const intent = await extractTripIntent(prompt, activeCities);
 
   if (!intent.originCity || !intent.destinationCity) {
