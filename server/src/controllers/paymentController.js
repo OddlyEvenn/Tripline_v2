@@ -1,5 +1,28 @@
 const paymentService = require('../services/paymentService');
 
+const ALLOWED_FRONTEND_ORIGINS = new Set(
+  [
+    process.env.FRONTEND_URL,
+    'https://tripline-v2.vercel.app',
+    'http://localhost:5173'
+  ].filter(Boolean)
+);
+
+function resolveSafeOrigin(req) {
+  let candidate = req.get('origin');
+  if (!candidate && req.get('referer')) {
+    try {
+      candidate = new URL(req.get('referer')).origin;
+    } catch {
+      candidate = null;
+    }
+  }
+  if (candidate && ALLOWED_FRONTEND_ORIGINS.has(candidate)) {
+    return candidate;
+  }
+  return process.env.FRONTEND_URL || 'http://localhost:5173';
+}
+
 async function createSession(req, res, next) {
   try {
     const { bookingId } = req.body;
@@ -8,20 +31,7 @@ async function createSession(req, res, next) {
     }
 
     const email = req.user.email;
-
-    // Dynamically resolve frontend origin to avoid hardcoded localhost redirects
-    let origin = req.get('origin');
-    if (!origin && req.get('referer')) {
-      try {
-        const refUrl = new URL(req.get('referer'));
-        origin = refUrl.origin;
-      } catch (e) {
-        // ignore malformed referer URLs
-      }
-    }
-    if (!origin) {
-      origin = process.env.FRONTEND_URL || 'http://localhost:5173';
-    }
+    const origin = resolveSafeOrigin(req);
 
     const result = await paymentService.createCheckoutSession(email, parseInt(bookingId, 10), origin);
     res.status(200).json(result);
@@ -55,7 +65,7 @@ async function confirmSession(req, res, next) {
     if (!sessionId) {
       return res.status(400).json({ error: 'Session ID is required' });
     }
-    const result = await paymentService.confirmSession(sessionId);
+    const result = await paymentService.confirmSession(sessionId, req.user.email);
     res.status(200).json(result);
   } catch (err) {
     next(err);

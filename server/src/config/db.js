@@ -89,7 +89,7 @@ async function initDb() {
   try {
     pool = new Pool({
       connectionString: dbUrl,
-      ssl: { rejectUnauthorized: false },
+      ssl: { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false' },
       max: 20,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 10000
@@ -118,6 +118,11 @@ async function getConnection() {
   return {
     async execute(sql, binds = {}, options = {}) {
       const { sql: pSql, values, hasReturning } = buildPostgresQuery(sql, binds);
+      const isMutatingOrLocking = /^\s*(INSERT|UPDATE|DELETE)\b|\bFOR\s+UPDATE\b/i.test(pSql);
+      if (isMutatingOrLocking && !inTransaction) {
+        await client.query('BEGIN');
+        inTransaction = true;
+      }
       const res = await client.query(pSql, values);
       const rows = normalizeRows(res.rows);
       const outBinds = {};
@@ -192,6 +197,12 @@ async function getConnection() {
     },
 
     async close() {
+      if (inTransaction) {
+        try {
+          await client.query('ROLLBACK');
+        } catch { /* ignore cleanup rollback errors */ }
+        inTransaction = false;
+      }
       client.release();
     }
   };

@@ -1,4 +1,15 @@
 const adminService = require('../services/adminService');
+const { parsePagination } = require('../utils/pagination');
+
+function parsePositiveId(raw) {
+  const id = parseInt(raw, 10);
+  if (!Number.isInteger(id) || id <= 0) {
+    const err = new Error('Invalid resource ID');
+    err.status = 400;
+    throw err;
+  }
+  return id;
+}
 
 // ---- Carriers ----
 
@@ -15,8 +26,7 @@ async function createCarrier(req, res, next) {
 
 async function getCarriers(req, res, next) {
   try {
-    const page = parseInt(req.query.page, 10) || 0;
-    const size = parseInt(req.query.size, 10) || 20;
+    const { page, size } = parsePagination(req.query, 20, 100);
     const result = await adminService.getAllCarriers(page, size);
     res.status(200).json(result);
   } catch (err) {
@@ -26,7 +36,7 @@ async function getCarriers(req, res, next) {
 
 async function deleteCarrier(req, res, next) {
   try {
-    const id = parseInt(req.params.id, 10);
+    const id = parsePositiveId(req.params.id);
     await adminService.deleteCarrier(id);
     res.status(204).end();
   } catch (err) {
@@ -60,8 +70,7 @@ async function createVehicle(req, res, next) {
 
 async function getVehicles(req, res, next) {
   try {
-    const page = parseInt(req.query.page, 10) || 0;
-    const size = parseInt(req.query.size, 10) || 20;
+    const { page, size } = parsePagination(req.query, 20, 100);
     const result = await adminService.getAllVehicles(page, size);
     res.status(200).json(result);
   } catch (err) {
@@ -71,7 +80,7 @@ async function getVehicles(req, res, next) {
 
 async function deleteVehicle(req, res, next) {
   try {
-    const id = parseInt(req.params.id, 10);
+    const id = parsePositiveId(req.params.id);
     await adminService.deleteVehicle(id);
     res.status(204).end();
   } catch (err) {

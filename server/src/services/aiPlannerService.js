@@ -96,6 +96,8 @@ function resolveCity(rawCity, activeCities) {
   const exact = activeCities.find(c => c.toLowerCase() === cleaned);
   if (exact) return exact;
 
+  if (cleaned.length < 3) return null;
+
   const partial = activeCities.find(
     c => c.toLowerCase().includes(cleaned) || cleaned.includes(c.toLowerCase())
   );

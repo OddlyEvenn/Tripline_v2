@@ -9,13 +9,8 @@ metadata:
 data:
   NODE_ENV: "production"
   PORT: "8080"
-  FRONTEND_URL: "https://tripline.com"
-  BREVO_SENDER_EMAIL: "nitant.j@ahduni.edu.in"
-  AVIATIONSTACK_API_KEY: "877d95a08953e2609d81fa64992be183"
+  FRONTEND_URL: "https://tripline-v2.vercel.app"
   RAPIDAPI_RAILWAY_HOST: "irctc1.p.rapidapi.com"
-  Hostname: "db.freesql.com"
-  Port: "1521"
-  Service_Name: "23ai_34ui2"
 
 ---
 # ─────────────────────────────────────────────────────
@@ -27,4 +22,4 @@ metadata:
   name: frontend-config
   namespace: tripline
 data:
-  VITE_API_BASE_URL: "https://tripline.com/api"
+  VITE_API_BASE_URL: "https://tripline-v2.onrender.com/api"

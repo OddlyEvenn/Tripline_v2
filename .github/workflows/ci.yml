@@ -22,6 +22,9 @@
 
 name: TripLine CI/CD
 
+permissions:
+  contents: read
+
 on:
   push:
     branches:
@@ -84,5 +87,34 @@ jobs:
           tags: tripline-frontend:ci
           cache-from: type=gha,scope=frontend-${{ github.ref_name }}
           cache-to: type=gha,mode=max,scope=frontend-${{ github.ref_name }}
+
+  # ────────────────────────────────────────────────────────────────────────
+  # JOB 3 — Security: Dependency Audit & Security Regression Tests
+  # ────────────────────────────────────────────────────────────────────────
+  security-audit:
+    name: "Security — Audit & Regression Tests"
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install server & client dependencies
+        run: |
+          npm ci --prefix server
+          npm ci --prefix client
+
+      - name: Run npm audit (high/critical gate)
+        run: |
+          npm audit --prefix server --audit-level=high
+          npm audit --prefix client --audit-level=high
+
+      - name: Run security regression test suite
+        run: node server/tests/security.regression.test.js
 
 

@@ -11,6 +11,12 @@ async function planTrip(req, res, next) {
       });
     }
 
+    if (prompt.trim().length > 500) {
+      return res.status(400).json({
+        error: 'Trip request is too long (maximum 500 characters).'
+      });
+    }
+
     const result = await aiPlannerService.planTrip(prompt.trim());
     res.status(200).json(result);
   } catch (err) {

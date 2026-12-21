@@ -113,22 +113,6 @@ export default function RegisterPage() {
                             <FloatInput id="reg-email" label="Email Address" type="email" value={form.email} onChange={set('email')} required autoComplete="email" />
                             <FloatInput id="reg-phone" label="Phone Number (optional)" type="tel" value={form.phone} onChange={set('phone')} inputMode="numeric" autoComplete="tel" />
 
-                            {/* Role selector */}
-                            <div className="relative">
-                                <label className="absolute left-4 top-2 text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 z-10 pointer-events-none">
-                                    Account Type
-                                </label>
-                                <select
-                                    value={form.role}
-                                    onChange={set('role')}
-                                    required
-                                    className="input-field pt-6 pb-2 text-sm appearance-none border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-dark-700/60"
-                                >
-                                    <option value="USER" className="bg-white dark:bg-dark-700">Traveler</option>
-                                    <option value="ADMIN" className="bg-white dark:bg-dark-700">Administrator</option>
-                                </select>
-                            </div>
-
                             {/* Password */}
                             <FloatInput
                                 id="reg-password"

@@ -16,6 +16,18 @@ function makePageResponse(content, totalElements, page, size) {
   };
 }
 
+/**
+ * Parse and clamp pagination query parameters safely
+ */
+function parsePagination(query = {}, defaultSize = 10, maxSize = 100) {
+  const rawPage = parseInt(query.page, 10);
+  const rawSize = parseInt(query.size, 10);
+  const page = Number.isInteger(rawPage) && rawPage >= 0 ? rawPage : 0;
+  const size = Number.isInteger(rawSize) && rawSize > 0 ? Math.min(maxSize, rawSize) : defaultSize;
+  return { page, size };
+}
+
 module.exports = {
-  makePageResponse
+  makePageResponse,
+  parsePagination
 };

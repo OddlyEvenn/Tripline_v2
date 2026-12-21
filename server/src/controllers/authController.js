@@ -5,11 +5,12 @@ const authService = require('../services/authService');
  */
 async function register(req, res, next) {
   try {
-    const { name, email, password, phoneNumber, role } = req.body;
-    if (!name || !email || !password || !role) {
-      return res.status(400).json({ error: 'Name, email, password, and role are required' });
+    const { name, email, password, phoneNumber } = req.body;
+    if (!name || !email || !password) {
+      return res.status(400).json({ error: 'Name, email, and password are required' });
     }
-    const result = await authService.register(name, email, password, phoneNumber, role, res);
+    // Always enforce 'USER' role on public self-registration (prevent privilege escalation)
+    const result = await authService.register(name, email, password, phoneNumber, 'USER', res);
     res.status(200).json(result);
   } catch (err) {
     next(err);

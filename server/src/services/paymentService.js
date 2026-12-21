@@ -294,7 +294,7 @@ async function dispatchConfirmationEmails(bookingId, paymentIntentId) {
 /**
  * Retrieve Stripe Session and confirm booking manually (fallback / immediate sync)
  */
-async function confirmSession(sessionId) {
+async function confirmSession(sessionId, requesterEmail) {
   if (!sessionId) {
     const err = new Error('Session ID is required');
     err.status = 400;
@@ -324,6 +324,29 @@ async function confirmSession(sessionId) {
 
   const bookingId = parseInt(bookingIdStr, 10);
   const paymentIntentId = session.payment_intent;
+
+  // Enforce ownership check (BOLA/IDOR protection) before confirming or returning booking details
+  if (requesterEmail) {
+    const checkConn = await getConnection();
+    try {
+      const ownerRes = await checkConn.execute(
+        `SELECT u.email FROM bookings b JOIN users u ON b.user_id = u.id WHERE b.id = :bookingId`,
+        [bookingId]
+      );
+      if (ownerRes.rows.length === 0) {
+        const err = new Error('Booking not found in DB');
+        err.status = 404;
+        throw err;
+      }
+      if (ownerRes.rows[0].EMAIL.toLowerCase() !== requesterEmail.toLowerCase()) {
+        const err = new Error('Access denied');
+        err.status = 403;
+        throw err;
+      }
+    } finally {
+      await checkConn.close();
+    }
+  }
 
   // Confirm booking and send emails (idempotent, won't duplicate)
   await processBookingConfirmationAndEmails(bookingId, paymentIntentId);

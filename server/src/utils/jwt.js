@@ -1,6 +1,15 @@
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'default_secret';
+let resolvedSecret = process.env.JWT_SECRET;
+if (!resolvedSecret || resolvedSecret.length < 32) {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('FATAL: JWT_SECRET must be set to at least 32 characters in production.');
+  }
+  resolvedSecret = crypto.randomBytes(32).toString('hex');
+  console.warn('[JWT] JWT_SECRET not configured or <32 chars; using ephemeral dev secret.');
+}
+const JWT_SECRET = resolvedSecret;
 const ACCESS_TOKEN_EXPIRATION = 86400000; // 24 hours in ms
 const COOKIE_NAME = 'access_token';
 

@@ -2,9 +2,12 @@ const { getConnection } = require('../config/db');
 const { generateTicketPdf } = require('../utils/pdfGenerator');
 
 async function downloadTicket(req, res, next) {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ error: 'Invalid ticket ID' });
+  }
   const conn = await getConnection();
   try {
-    const id = parseInt(req.params.id, 10);
     const userEmail = req.user.email;
 
     // Fetch ticket details
