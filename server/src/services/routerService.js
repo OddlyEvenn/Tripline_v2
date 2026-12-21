@@ -64,7 +64,11 @@ function calculateWeight(legs, mode, searchStart) {
  */
 async function findRoutes(req) {
   const redis = getRedisClient();
-  const cacheKey = `routeSearches:${req.originCity || 'all'}-${req.destinationCity || 'all'}-${req.travelDate}-${req.optimizationMode || 'BALANCED'}`;
+  const normOrigin = encodeURIComponent((req.originCity || 'all').trim().toLowerCase());
+  const normDest = encodeURIComponent((req.destinationCity || 'all').trim().toLowerCase());
+  const normDate = encodeURIComponent(String(req.travelDate || '').trim());
+  const normMode = encodeURIComponent(String(req.optimizationMode || 'BALANCED').trim().toUpperCase());
+  const cacheKey = `routeSearches:${normOrigin}:${normDest}:${normDate}:${normMode}`;
 
   // 1. Try to read from Cache
   try {

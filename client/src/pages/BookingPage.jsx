@@ -346,7 +346,11 @@ export default function BookingPage() {
             })
             const bookingId = bookingRes.data.bookingId
             const sessionRes = await paymentApi.createSession({ bookingId })
-            window.location.href = sessionRes.data.sessionUrl || sessionRes.data.url
+            const checkoutUrl = sessionRes.data.sessionUrl || sessionRes.data.url
+            if (!checkoutUrl || !/^https:\/\/checkout\.stripe\.com\//i.test(checkoutUrl)) {
+                throw new Error('Invalid payment checkout URL')
+            }
+            window.location.href = checkoutUrl
         } catch (err) {
             toast.error(err.response?.data?.message || 'Booking failed. Please try again.')
             setLoading(false)

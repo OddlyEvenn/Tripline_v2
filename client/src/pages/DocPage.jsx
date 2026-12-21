@@ -6,14 +6,23 @@ import FooterLarge from '../components/FooterLarge'
 
 import { docsData } from '../data/docsData'
 
+const escapeHtml = (str) =>
+    String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;')
+
 const getDocContent = (pathname) => {
+    const safePath = escapeHtml(pathname)
     return docsData[pathname] || {
         title: 'Documentation',
         lastUpdated: 'March 11, 2026',
         content: `
             <p>This page is currently being updated with the latest information. Please check back shortly.</p>
             <h2>General Information</h2>
-            <p>Tripline is working hard to provide comprehensive documentation for all our services. If you need immediate assistance regarding <strong>${pathname}</strong>, please contact our support team.</p>
+            <p>Tripline is working hard to provide comprehensive documentation for all our services. If you need immediate assistance regarding <strong>${safePath}</strong>, please contact our support team.</p>
         `
     }
 }

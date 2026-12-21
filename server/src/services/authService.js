@@ -1,19 +1,33 @@
 const bcrypt = require('bcrypt');
 const crypto = require('crypto');
 const { getConnection } = require('../config/db');
+const { getRedisClient } = require('../config/redis');
 const { generateToken, clearToken } = require('../utils/jwt');
 const emailService = require('./emailService');
+
+function generateSecureOtp() {
+  return crypto.randomInt(100000, 1000000).toString();
+}
+
+function validatePasswordStrength(password) {
+  if (typeof password !== 'string' || password.length < 8) {
+    const err = new Error('Password must be at least 8 characters long');
+    err.status = 400;
+    throw err;
+  }
+}
 
 /**
  * Register User and Send OTP
  */
-async function register(name, email, password, phoneNumber, role, res) {
+async function register(name, email, password, phoneNumber, _role, res) {
+  validatePasswordStrength(password);
   const conn = await getConnection();
 
   try {
     // 1. Check if user already exists
     const checkUser = await conn.execute(
-      'SELECT id FROM users WHERE email = :email',
+      'SELECT id FROM users WHERE LOWER(email) = LOWER(:email)',
       [email]
     );
 
@@ -23,23 +37,22 @@ async function register(name, email, password, phoneNumber, role, res) {
       throw err;
     }
 
-    // 2. Generate 6-digit OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    // 2. Generate cryptographically secure 6-digit OTP
+    const otp = generateSecureOtp();
     const otpExpiry = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes from now
 
     // 3. Hash Password
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    // 4. Save to Database
+    // 4. Save to Database (always force role = 'USER' on public registration)
     await conn.execute(
       `INSERT INTO users (name, email, password, phone_number, role, is_verified, verification_otp, otp_expiry)
-       VALUES (:name, :email, :password, :phoneNumber, :role, 0, :otp, :otpExpiry)`,
+       VALUES (:name, :email, :password, :phoneNumber, 'USER', 0, :otp, :otpExpiry)`,
       {
         name,
         email,
         password: hashedPassword,
-        phoneNumber,
-        role: role.toUpperCase(),
+        phoneNumber: phoneNumber || null,
         otp,
         otpExpiry
       }
@@ -88,6 +101,22 @@ async function verifyEmail(email, otp, res) {
     }
 
     if (!user.VERIFICATION_OTP || user.VERIFICATION_OTP !== otp) {
+      const redis = getRedisClient();
+      const attemptKey = `otp_attempts:${String(email).toLowerCase()}`;
+      const attempts = Number(await redis.get(attemptKey) || 0) + 1;
+      await redis.set(attemptKey, String(attempts), { EX: 600 });
+
+      if (attempts >= 5) {
+        await conn.execute(
+          'UPDATE users SET verification_otp = NULL, otp_expiry = NULL WHERE id = :id',
+          [user.ID]
+        );
+        await conn.commit();
+        const err = new Error('Too many failed OTP attempts. Please request a new OTP.');
+        err.status = 429;
+        throw err;
+      }
+
       const err = new Error('Invalid OTP');
       err.status = 400;
       throw err;
@@ -139,8 +168,8 @@ async function login(email, password, res) {
     );
 
     if (result.rows.length === 0) {
-      const err = new Error('User not found');
-      err.status = 404;
+      const err = new Error('Invalid credentials');
+      err.status = 401;
       throw err;
     }
 
@@ -148,7 +177,7 @@ async function login(email, password, res) {
 
     // Check Verification Status
     if (user.IS_VERIFIED === 0) {
-      const otp = Math.floor(100000 + Math.random() * 900000).toString();
+      const otp = generateSecureOtp();
       const otpExpiry = new Date(Date.now() + 10 * 60 * 1000);
 
       await conn.execute(
@@ -242,9 +271,8 @@ async function forgotPassword(email) {
     );
 
     if (result.rows.length === 0) {
-      const err = new Error('No account found with this email address');
-      err.status = 404;
-      throw err;
+      // Return silently to prevent user enumeration
+      return;
     }
 
     const user = result.rows[0];
@@ -271,6 +299,7 @@ async function forgotPassword(email) {
  * Reset Password
  */
 async function resetPassword(token, newPassword) {
+  validatePasswordStrength(newPassword);
   const conn = await getConnection();
 
   try {

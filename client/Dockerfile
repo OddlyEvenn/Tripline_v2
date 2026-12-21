@@ -31,11 +31,17 @@ COPY nginx.frontend.conf /etc/nginx/conf.d/default.conf
 # Copy built assets from Stage 1
 COPY --from=builder /app/dist /usr/share/nginx/html
 
-# NGINX runs on port 80
-EXPOSE 80
+# Configure NGINX to run as non-root user on port 8080
+RUN sed -i 's|/var/run/nginx.pid|/tmp/nginx.pid|g' /etc/nginx/nginx.conf && \
+    chown -R nginx:nginx /var/cache/nginx /var/log/nginx /etc/nginx/conf.d /usr/share/nginx/html
+
+USER nginx
+
+# NGINX runs on non-privileged port 8080
+EXPOSE 8080
 
 # Healthcheck
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-  CMD wget -qO- http://localhost:80/ || exit 1
+  CMD wget -qO- http://localhost:8080/ || exit 1
 
 CMD ["nginx", "-g", "daemon off;"]

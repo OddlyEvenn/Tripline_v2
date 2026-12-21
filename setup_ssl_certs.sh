@@ -20,7 +20,7 @@ if [ -d "/etc/letsencrypt/live/$DOMAIN" ]; then
   
   echo "Setting correct permissions..."
   chmod 644 "$SSL_DIR/fullchain.pem"
-  chmod 644 "$SSL_DIR/privkey.pem"
+  chmod 600 "$SSL_DIR/privkey.pem"
   
   echo "SSL certificates successfully copied and configured!"
 else

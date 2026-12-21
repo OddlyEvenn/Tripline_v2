@@ -1,4 +1,5 @@
 const { getConnection } = require('../config/db');
+const { getRedisClient } = require('../config/redis');
 const seatManagementService = require('./seatManagementService');
 const QRCode = require('qrcode');
 
@@ -97,11 +98,11 @@ async function createBooking(userEmail, request) {
     }
     const userId = userRes.rows[0].ID;
 
-    // 2. Fetch all Trips
+    // 2. Fetch and lock all Trips (FOR UPDATE prevents overselling race conditions)
     const trips = [];
     for (const tripId of request.tripIds) {
       const tripRes = await conn.execute(
-        'SELECT id, price, transport_mode, available_seats FROM trips WHERE id = :tripId',
+        'SELECT id, price, transport_mode, available_seats FROM trips WHERE id = :tripId FOR UPDATE',
         [tripId]
       );
       if (tripRes.rows.length === 0) {
@@ -118,13 +119,43 @@ async function createBooking(userEmail, request) {
       trips.push(trip);
     }
 
-    // 3. Resolve pricing
+    // 3. Verify seat lock ownership / availability & resolve pricing
+    const redis = getRedisClient();
     let totalPrice = 0;
     const ticketDetails = [];
 
-    for (let i = 0; i < trips.size || i < request.tripIds.length; i++) {
+    for (let i = 0; i < trips.length; i++) {
       const trip = trips[i];
       const passenger = request.passengers[i] || request.passengers[0];
+
+      if (passenger.seatNumber) {
+        const lockKey = (trip.TRANSPORT_MODE === 'TRAIN' && passenger.coachNumber)
+          ? `${passenger.coachNumber}:${passenger.seatNumber}`
+          : passenger.seatNumber;
+        const lockOwner = await redis.get(`seat_lock:${trip.ID}:${lockKey}`);
+        if (lockOwner && String(lockOwner) !== String(userId)) {
+          const err = new Error(`Seat ${passenger.seatNumber} is currently locked by another user`);
+          err.status = 409;
+          throw err;
+        }
+
+        // Check seat isn't already BOOKED in DB
+        const seatTable = trip.TRANSPORT_MODE === 'BUS' ? 'bus_seats' : trip.TRANSPORT_MODE === 'TRAIN' ? 'train_seats' : 'flight_seats';
+        const seatRes = (trip.TRANSPORT_MODE === 'TRAIN' && passenger.coachNumber)
+          ? await conn.execute(
+              `SELECT status FROM ${seatTable} WHERE trip_id = :tripId AND coach_no = :coachNo AND seat_no = :seatNo`,
+              { tripId: trip.ID, coachNo: passenger.coachNumber, seatNo: passenger.seatNumber }
+            )
+          : await conn.execute(
+              `SELECT status FROM ${seatTable} WHERE trip_id = :tripId AND seat_no = :seatNo`,
+              { tripId: trip.ID, seatNo: passenger.seatNumber }
+            );
+        if (seatRes.rows.length > 0 && seatRes.rows[0].STATUS === 'BOOKED') {
+          const err = new Error(`Seat ${passenger.seatNumber} is already booked`);
+          err.status = 409;
+          throw err;
+        }
+      }
       
       const legPrice = await resolveLegPrice(
         conn,
@@ -203,7 +234,7 @@ async function confirmBooking(bookingId, stripePaymentIntentId) {
   const conn = await getConnection();
 
   try {
-    const bookingRes = await conn.execute('SELECT id, status FROM bookings WHERE id = :bookingId', [bookingId]);
+    const bookingRes = await conn.execute('SELECT id, status FROM bookings WHERE id = :bookingId FOR UPDATE', [bookingId]);
     if (bookingRes.rows.length === 0) {
       const err = new Error(`Booking ${bookingId} not found`);
       err.status = 404;
@@ -234,21 +265,19 @@ async function confirmBooking(bookingId, stripePaymentIntentId) {
     );
 
     for (const t of ticketsRes.rows) {
-      // 1. Decrement available seats
-      const newAvail = Math.max(0, Number(t.AVAILABLE_SEATS) - 1);
-      await conn.execute('UPDATE trips SET available_seats = :newAvail WHERE id = :tripId', [newAvail, t.TRIP_ID]);
+      // 1. Atomically decrement available seats
+      await conn.execute(
+        'UPDATE trips SET available_seats = GREATEST(0, available_seats - 1) WHERE id = :tripId',
+        [t.TRIP_ID]
+      );
 
-      // 2. Confirm seat booked in seats table
+      // 2. Confirm seat booked in seats table (throws 409 if already BOOKED)
       if (t.SEAT_NUMBER) {
-        try {
-          let seatKey = t.SEAT_NUMBER;
-          if (t.TRANSPORT_MODE === 'TRAIN' && t.COACH_NUMBER) {
-            seatKey = `${t.COACH_NUMBER}:${t.SEAT_NUMBER}`;
-          }
-          await seatManagementService.confirmSeatBooked(t.TRIP_ID, seatKey, t.TRANSPORT_MODE);
-        } catch (seatErr) {
-          console.error(`Seat confirm failed for ticket ${t.ID}:`, seatErr.message);
+        let seatKey = t.SEAT_NUMBER;
+        if (t.TRANSPORT_MODE === 'TRAIN' && t.COACH_NUMBER) {
+          seatKey = `${t.COACH_NUMBER}:${t.SEAT_NUMBER}`;
         }
+        await seatManagementService.confirmSeatBooked(t.TRIP_ID, seatKey, t.TRANSPORT_MODE);
       }
 
       // 3. Generate QR code Base64

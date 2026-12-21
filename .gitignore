@@ -10,11 +10,9 @@ client/dist/
 
 # Env & Secrets (CRITICAL: NEVER COMMIT YOUR SECRETS!)
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-.env*.local
+.env.*
+!.env.example
+k8s/secrets.local.yaml
 
 # Debug logs
 npm-debug.log*

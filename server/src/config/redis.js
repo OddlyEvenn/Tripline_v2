@@ -2,7 +2,22 @@ const { createClient } = require('redis');
 
 let redisClient = null;
 let useMemoryFallback = false;
+const MAX_MEMORY_ENTRIES = 500;
 const memoryCache = new Map();
+
+function pruneMemoryCache() {
+  const now = Date.now();
+  for (const [k, item] of memoryCache.entries()) {
+    if (item.expiry && now > item.expiry) {
+      memoryCache.delete(k);
+    }
+  }
+  while (memoryCache.size >= MAX_MEMORY_ENTRIES) {
+    const oldestKey = memoryCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    memoryCache.delete(oldestKey);
+  }
+}
 
 // Memory Fallback implementation matching basic Redis methods
 const memoryFallbackClient = {
@@ -16,6 +31,7 @@ const memoryFallbackClient = {
     return item.value;
   },
   set: async (key, value, options) => {
+    pruneMemoryCache();
     let expiry = null;
     if (options && options.EX) {
       expiry = Date.now() + options.EX * 1000;

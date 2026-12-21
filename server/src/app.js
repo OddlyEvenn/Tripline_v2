@@ -11,6 +11,9 @@ const rateLimit = require('express-rate-limit');
 // Initialize the app
 const app = express();
 
+// Trust first proxy (Render / NGINX / Vercel) so rateLimit uses real client IP
+app.set('trust proxy', 1);
+
 // Security Middleware
 app.use(helmet());
 
@@ -61,10 +64,15 @@ app.use('/api/tickets', require('./routes/ticketRoutes'));
 
 // Global Error Handler
 app.use((err, req, res, next) => {
-  console.error(err.stack);
-  res.status(err.status || 500).json({
-    error: err.message || 'Internal Server Error'
-  });
+  const status = err.status || 500;
+  if (status >= 500) {
+    console.error(err.stack);
+  }
+  const isProd = process.env.NODE_ENV === 'production';
+  const safeMessage = (isProd && status >= 500)
+    ? 'Internal Server Error'
+    : (err.message || 'Internal Server Error');
+  res.status(status).json({ error: safeMessage });
 });
 
 let PORT = process.env.PORT || 8080;

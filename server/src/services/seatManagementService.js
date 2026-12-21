@@ -387,6 +387,9 @@ async function lockSeat(tripId, seatNo, userId, transportMode) {
       await updateSeatStatusInDb(tripId, seatNo, transportMode, 'LOCK');
     } catch (err) {
       await redis.del(redisKey);
+      if (err.status === 409) {
+        return false;
+      }
       throw err;
     }
     console.log(`Seat ${seatNo} on trip ${tripId} locked by user ${userId}`);
@@ -448,20 +451,27 @@ async function updateSeatStatusInDb(tripId, seatNo, transportMode, action) {
   try {
     const status = action === 'LOCK' ? 'LOCKED' : (action === 'BOOK' ? 'BOOKED' : 'AVAILABLE');
     const lockedUntil = action === 'LOCK' ? new Date(Date.now() + LOCK_DURATION_SECONDS * 1000) : null;
+    const stateGuard =
+      action === 'LOCK'
+        ? `AND (status = 'AVAILABLE' OR (status = 'LOCKED' AND locked_until < CURRENT_TIMESTAMP))`
+        : action === 'UNLOCK'
+          ? `AND status = 'LOCKED'`
+          : `AND status IN ('AVAILABLE', 'LOCKED')`;
 
+    let res;
     if (transportMode === 'FLIGHT') {
-      await conn.execute(
+      res = await conn.execute(
         `UPDATE flight_seats 
          SET status = :status, locked_until = :lockedUntil 
-         WHERE trip_id = :tripId AND seat_no = :seatNo`,
+         WHERE trip_id = :tripId AND seat_no = :seatNo ${stateGuard}`,
         { status, lockedUntil, tripId, seatNo }
       );
     } 
     else if (transportMode === 'BUS') {
-      await conn.execute(
+      res = await conn.execute(
         `UPDATE bus_seats 
          SET status = :status, locked_until = :lockedUntil 
-         WHERE trip_id = :tripId AND seat_no = :seatNo`,
+         WHERE trip_id = :tripId AND seat_no = :seatNo ${stateGuard}`,
         { status, lockedUntil, tripId, seatNo }
       );
     } 
@@ -470,12 +480,18 @@ async function updateSeatStatusInDb(tripId, seatNo, transportMode, action) {
       const coach = parts.length === 2 ? parts[0] : 'B1';
       const actualSeatNo = parts.length === 2 ? parts[1] : seatNo;
 
-      await conn.execute(
+      res = await conn.execute(
         `UPDATE train_seats 
          SET status = :status, locked_until = :lockedUntil 
-         WHERE trip_id = :tripId AND coach_no = :coach AND seat_no = :actualSeatNo`,
+         WHERE trip_id = :tripId AND coach_no = :coach AND seat_no = :actualSeatNo ${stateGuard}`,
         { status, lockedUntil, tripId, coach, actualSeatNo }
       );
+    }
+
+    if (res && res.rowCount === 0 && (action === 'LOCK' || action === 'BOOK')) {
+      const err = new Error(`Seat ${seatNo} is already booked or unavailable`);
+      err.status = 409;
+      throw err;
     }
 
     await conn.commit();
