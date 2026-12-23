@@ -1,7 +1,7 @@
-# Implementation Plan: Natural-Language AI Trip Planner + Auto-Seat Selector
+# Architecture & Guide: Natural-Language AI Trip Planner + Auto-Seat Selector
 
 > [!NOTE]
-> This document outlines the full architecture, backend endpoints, AI orchestration logic, auto-seat matching algorithm, and frontend UI integration for the **Natural-Language AI Trip Planner + Auto-Seat Selector** feature in Tripline. **No code will be modified until you approve this plan.**
+> This document outlines the architecture, backend endpoints, Groq AI orchestration (`openai/gpt-oss-20b`), auto-seat matching algorithm, and frontend UI integration for the **Natural-Language AI Trip Planner + Auto-Seat Selector** feature in Tripline.
 
 ---
 
