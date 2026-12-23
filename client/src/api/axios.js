@@ -24,13 +24,16 @@ api.interceptors.response.use(
     (response) => response,
     (error) => {
         if (error.response?.status === 401) {
-            localStorage.removeItem(TOKEN_STORAGE_KEY)
-            // Do not redirect if the original request was to /auth/me
-            // This is necessary because AuthContext checks /auth/me on every page load
+            // Do not redirect or wipe newly-saved tokens if the failing request was /auth/me
             const url = error.config?.url || '';
             if (url.endsWith('/auth/me')) {
+                if (error.config?.headers?.Authorization) {
+                    localStorage.removeItem(TOKEN_STORAGE_KEY)
+                }
                 return Promise.reject(error);
             }
+
+            localStorage.removeItem(TOKEN_STORAGE_KEY)
 
             // Don't redirect if already on an auth page
             const isAuthPage = ['/login', '/register', '/forgot-password'].includes(window.location.pathname)
