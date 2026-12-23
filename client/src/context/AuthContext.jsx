@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { authApi, TOKEN_STORAGE_KEY } from '../api/axios'
 
 const AuthContext = createContext(null)
@@ -6,17 +6,25 @@ const AuthContext = createContext(null)
 export function AuthProvider({ children }) {
     const [user, setUser] = useState(null)
     const [loading, setLoading] = useState(true)
+    const authEpochRef = useRef(0)
 
-    // On mount, try to fetch the current user from the cookie
+    // On mount, try to fetch the current user from the cookie or Bearer token
     useEffect(() => {
+        const mountEpoch = authEpochRef.current
         authApi.getMe()
-            .then(res => setUser(res.data))
-            .catch(() => setUser(null))
+            .then(res => {
+                if (authEpochRef.current === mountEpoch) setUser(res.data)
+            })
+            .catch(() => {
+                // Never overwrite a user who logged in while initial getMe() was in-flight
+                if (authEpochRef.current === mountEpoch) setUser(null)
+            })
             .finally(() => setLoading(false))
     }, [])
 
     const login = async (credentials) => {
         const res = await authApi.login(credentials)
+        authEpochRef.current += 1
         if (res.data?.token) {
             localStorage.setItem(TOKEN_STORAGE_KEY, res.data.token)
         }
@@ -32,6 +40,7 @@ export function AuthProvider({ children }) {
 
     const verifyEmail = async (data) => {
         const res = await authApi.verifyEmail(data)
+        authEpochRef.current += 1
         if (res.data?.token) {
             localStorage.setItem(TOKEN_STORAGE_KEY, res.data.token)
         }
@@ -40,6 +49,7 @@ export function AuthProvider({ children }) {
     }
 
     const logout = async () => {
+        authEpochRef.current += 1
         try {
             await authApi.logout()
         } finally {
